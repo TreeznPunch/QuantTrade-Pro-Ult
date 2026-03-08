@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>QuantumTrade Pro Final</title>
+<script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+body { background:#0b0f19; color:white; font-family:Arial, sans-serif; margin:0; }
+header { padding:15px; background:#111827; display:flex; justify-content:space-between; align-items:center; }
+.container { display:grid; grid-template-columns:3fr 1fr; height:90vh; }
+#chart { width:100%; height:100%; min-height:400px; }
+.sidebar { background:#111827; padding:15px; overflow:auto; }
+button { background:#2563eb; border:none; padding:10px; margin:4px; color:white; cursor:pointer; border-radius:5px; transition:0.2s; }
+button:hover { background:#3b82f6; }
+.panel { margin-bottom:25px; }
+.tradeLog { height:150px; overflow:auto; background:#0f172a; padding:10px; font-size:14px; }
+.tradeLog div:nth-child(odd){ background:#111827; padding:2px 4px; border-radius:2px; }
+.tradeLog div:nth-child(even){ background:#1f2937; padding:2px 4px; border-radius:2px; }
+.signal-flash { animation: flash 0.5s; }
+@keyframes flash { 0%{background:#2563eb;}50%{background:#3b82f6;}100%{background:#2563eb;} }
+</style>
+</head>
+<body>
+
+<header>
+<h2>QuantumTrade Pro Final</h2>
+</header>
+
+<div class="container">
+<div id="chart"></div>
+
+<div class="sidebar">
+
+<div class="panel">
+<h3>AI Signal</h3>
+<button onclick="generateSignal()">Analyze Market</button>
+<p id="signal">Waiting...</p>
+</div>
+
+<div class="panel">
+<h3>Paper Trade</h3>
+<button onclick="buy()">Buy</button>
+<button onclick="sell()">Sell</button>
+<p>Position: <span id="position">0</span></p>
+<p>Cash: $<span id="cash">10000</span></p>
+</div>
+
+<div class="panel">
+<h3>Alerts</h3>
+<input id="alertPrice" placeholder="Price">
+<button onclick="setAlert()">Set Alert</button>
+<p id="alertStatus"></p>
+</div>
+
+<div class="panel">
+<h3>Trade Log</h3>
+<div class="tradeLog" id="log"></div>
+</div>
+
+</div>
+</div>
+
+<script>
+// Portfolio
+let cash = 10000, position = 0, currentPrice = 100, alertPrice = null;
+let marketData = [], candles, smaLine, buyMarkers=[], sellMarkers=[];
+
+// Chart
+const chart = LightweightCharts.createChart(document.getElementById("chart"),{
+    layout:{background:{color:"#0b0f19"}, textColor:"#DDD"},
+    grid:{vertLines:{color:"#1f2937"}, horzLines:{color:"#1f2937"}},
+    width:window.innerWidth*0.75,
+    height:window.innerHeight*0.85
+});
+candles = chart.addCandlestickSeries({
+    upColor: 'green', downColor: 'red', borderVisible:true, wickUpColor:'green', wickDownColor:'red'
+});
+smaLine = chart.addLineSeries({color:"orange"});
+
+// Generate initial candles
+function generateCandles(points=200){
+    let data = [];
+    let price = 100 + Math.random()*20;
+    const now = Math.floor(Date.now()/1000);
+    for(let i=0;i<points;i++){
+        let drift = (Math.random()-0.5)*2;
+        if(i>0) drift += (data[i-1].close - data[i-2]?.close || 0)*0.3;
+        let open = price;
+        let close = Math.max(1, open + drift + (Math.random()-0.5)*1.5);
+        let high = Math.max(open,close)+Math.random()*1.5;
+        let low = Math.min(open,close)-Math.random()*1.5;
+        data.push({time: now - (points-i)*60, open, high, low, close});
+        price = close;
+    }
+    currentPrice = price;
+    return data;
+}
+
+// SMA
+function SMA(data, period){
+    let sma=[];
+    for(let i=period;i<data.length;i++){
+        let sum=0;
+        for(let j=i-period;j<i;j++) sum+=data[j].close;
+        sma.push({time:data[i].time, value: sum/period});
+    }
+    return sma;
+}
+
+// Load default chart
+function loadChart(){
+    marketData = generateCandles();
+    candles.setData(marketData);
+    smaLine.setData(SMA(marketData,14));
+    log("Default chart loaded");
+}
+loadChart(); // automatically show candles on page load
+
+// Paper trading
+function buy(){ 
+    position++; cash-=currentPrice; updatePortfolio(); 
+    log("Bought @ "+currentPrice.toFixed(2));
+    addMarker("buy");
+}
+function sell(){ 
+    if(position>0){ position--; cash+=currentPrice; updatePortfolio(); 
+    log("Sold @ "+currentPrice.toFixed(2));
+    addMarker("sell");
+    } else log("No position to sell"); 
+}
+function updatePortfolio(){ 
+    document.getElementById("position").innerText=position; 
+    document.getElementById("cash").innerText=cash.toFixed(2); 
+}
+
+// Alerts
+function setAlert(){ 
+    alertPrice=Number(document.getElementById("alertPrice").value); 
+    document.getElementById("alertStatus").innerText="Alert set at "+alertPrice; 
+}
+
+// AI Signal
+function generateSignal(){
+    let recent = marketData.slice(-5);
+    let trend = recent[recent.length-1].close - recent[0].close;
+    let r = Math.random();
+    let signal;
+    if(trend>0.3) signal = r>0.2 ? "BUY" : "HOLD";
+    else if(trend<-0.3) signal = r>0.2 ? "SELL" : "HOLD";
+    else signal = "HOLD";
+    const el = document.getElementById("signal");
+    el.innerText = signal;
+    el.classList.add("signal-flash");
+    setTimeout(()=>el.classList.remove("signal-flash"),500);
+    log("AI Signal: "+signal);
+}
+
+// Trade log
+function log(msg){ 
+    const el=document.getElementById("log"); 
+    const d=document.createElement("div"); 
+    d.innerText=msg; 
+    el.appendChild(d); 
+    el.scrollTop=el.scrollHeight; 
+}
+
+// Add trade markers
+function addMarker(type){
+    const lastTime = marketData[marketData.length-1].time;
+    const marker = {time:lastTime, position:"aboveBar", color:type==="buy"?"green":"red", shape:"circle"};
+    type==="buy"?buyMarkers.push(marker):sellMarkers.push(marker);
+    candles.setMarkers([...buyMarkers,...sellMarkers]);
+    setTimeout(()=>{ 
+        if(type==="buy") buyMarkers.pop(); else sellMarkers.pop();
+        candles.setMarkers([...buyMarkers,...sellMarkers]);
+    },1000);
+}
+
+// Live candle simulation
+setInterval(()=>{
+    if(marketData.length===0) return;
+    const lastClose = marketData[marketData.length-1].close;
+    const drift = (Math.random()-0.5)*2;
+    const trend = (marketData.slice(-3).reduce((a,b)=>a+b.close,0)/3 - lastClose)*0.5;
+    const open = lastClose;
+    const close = Math.max(1, open + drift + trend);
+    const high = Math.max(open,close)+Math.random()*1.5;
+    const low = Math.min(open,close)-Math.random()*1.5;
+    const newCandle = {time: marketData[marketData.length-1].time+60, open, high, low, close};
+    marketData.push(newCandle);
+    if(marketData.length>200) marketData.shift();
+    candles.setData(marketData);
+    smaLine.setData(SMA(marketData,14));
+    currentPrice = close;
+    if(alertPrice && currentPrice>=alertPrice){
+        alert("Price Alert Triggered at "+currentPrice.toFixed(2));
+        alertPrice=null;
+        document.getElementById("alertStatus").innerText="No active alert";
+    }
+},1500);
+
+// Responsive
+window.addEventListener('resize',()=>{ chart.applyOptions({width:window.innerWidth*0.75,height:window.innerHeight*0.85}); });
+</script>
+</body>
+</html>
